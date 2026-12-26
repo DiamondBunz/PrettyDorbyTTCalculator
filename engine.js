@@ -1,5 +1,6 @@
 const Config = Object.freeze({
   STORAGE_KEY: 'uma_tt_optimizer_pro_v5',
+  UI_STORAGE_KEY: 'uma_tt_ui_v5',
   SCHEMA_VERSION: 5,
   TRACKS: ['Sprint', 'Mile', 'Medium', 'Long', 'Dirt'],
   STYLES: ['Front Runner', 'Pace Chaser', 'Late Surger', 'End Closer'],
@@ -271,7 +272,7 @@ const ScoringEngine = {
     return { witProb: rawWitProb, finishPts, winMarginPts, uniquePts, goldPts, whitePts, greenPts, startPts, posPts, timePts, aptPen, baseScore, rushedPenalty };
   },
 
-  getNumbers(lineup, byId, overrideMap = null, rawOpp = state.oppRatingRaw, rawSup = state.supportBonusRaw, rawRet = state.retentionTargetRaw, rawOppOvr = state.oppBonusOverrideRaw) {
+  getNumbers(lineup, byId, overrideMap = null, rawOpp = '', rawSup = '0', rawRet = '0', rawOppOvr = '') {
     let rawOwnRating = 0, ownRating = 0, activeCount = 0, surfS = 0, distS = 0, styleS = 0;
     Config.TRACKS.forEach(t => {
       (lineup[t] || []).forEach(id => {
@@ -307,14 +308,20 @@ const ScoringEngine = {
       const st = (ov && Config.STYLES.includes(ov.style)) ? ov.style : u.style;
       (groups[st] ||= []).push({ uma: u, slotIdx, ov });
     });
+    const preEval = new Map();
+    Object.values(groups).forEach(list => {
+      list.forEach(item => {
+        preEval.set(item.uma.id, this.evaluateSingle(item.uma, false, mode, track, item.ov));
+      });
+    });
     const dupIds = new Set();
     const dupStyles = [];
     Object.entries(groups).forEach(([st, list]) => {
       if (list.length > 1) {
         dupStyles.push(st);
         const sorted = [...list].sort((a, b) =>
-          this.evaluateSingle(b.uma, false, mode, track, b.ov).baseScore * (1 + (b.slotIdx === 0 ? 0.1 : 0)) -
-          this.evaluateSingle(a.uma, false, mode, track, a.ov).baseScore * (1 + (a.slotIdx === 0 ? 0.1 : 0))
+          preEval.get(b.uma.id).baseScore * (1 + (b.slotIdx === 0 ? 0.1 : 0)) -
+          preEval.get(a.uma.id).baseScore * (1 + (a.slotIdx === 0 ? 0.1 : 0))
         );
         for (let i = 1; i < sorted.length; i++) dupIds.add(sorted[i].uma.id);
       }
@@ -351,7 +358,7 @@ const ScoringEngine = {
       const isAce = slotIdx === 0;
       const aceBonus = isAce ? 0.10 : 0;
       const hasOverlap = dupIds.has(uma.id);
-      const ev = this.evaluateSingle(uma, hasOverlap, mode, track, ov);
+      const ev = hasOverlap ? this.evaluateSingle(uma, true, mode, track, ov) : preEval.get(uma.id);
       const mult = 1 + nums.oppBonus + nums.supportBonus + aceBonus + streakBonus;
       const rawSum = ev.baseScore + sweepShare;
       const finalScore = Math.max(0, rawSum * mult - ev.rushedPenalty);
@@ -400,7 +407,7 @@ const ScoringEngine = {
     };
   },
 
-  evaluateMatch(lineup, mode, byId, overrideMap = null, rawOpp = state.oppRatingRaw, rawSup = state.supportBonusRaw, rawRet = state.retentionTargetRaw, rawOppOvr = state.oppBonusOverrideRaw) {
+  evaluateMatch(lineup, mode, byId, overrideMap = null, rawOpp = '', rawSup = '0', rawRet = '0', rawOppOvr = '') {
     const nums = this.getNumbers(lineup, byId, overrideMap, rawOpp, rawSup, rawRet, rawOppOvr);
     if (nums.activeCount === 0) return this.createEmptyMatch(nums);
     const tracks = {};
@@ -581,17 +588,25 @@ function getCharaKey(u) {
   return (u.charaBaseId && safeNum(u.charaBaseId, 0) > 0) ? `c:${u.charaBaseId}` : `id:${u.id}`;
 }
 
-function runSolver(mode = state.scoreMode) {
+function runSolver(ctx = {}) {
   const t0 = performance.now();
-  const pool = state.umas;
+  const mode = ctx.mode || 'expected';
+  const pool = Array.isArray(ctx.umas) ? ctx.umas : [];
   if (pool.length < 2) return null;
+  const byId = ctx.byId instanceof Map ? ctx.byId : new Map(pool.map(u => [u.id, u]));
+  const curLineup = ctx.lineup || { Sprint: [], Mile: [], Medium: [], Long: [], Dirt: [] };
+  const curPinned = ctx.pinnedSlots || createEmptyPinned();
+  const rawOpp = ctx.oppRatingRaw ?? '';
+  const rawSup = ctx.supportBonusRaw ?? '0';
+  const rawRet = ctx.retentionTargetRaw ?? '0';
+  const rawOppOvr = ctx.oppBonusOverrideRaw ?? '';
 
   const pinnedByTrack = createEmptyPinned();
   const allPinnedIds = new Set();
   Config.TRACKS.forEach(t => {
     for (let i = 0; i < 3; i++) {
-      const pid = state.pinnedSlots?.[t]?.[i];
-      if (pid && state.lineup?.[t]?.[i] === pid && umaById.has(pid)) {
+      const pid = curPinned?.[t]?.[i];
+      if (pid && curLineup?.[t]?.[i] === pid && byId.has(pid)) {
         pinnedByTrack[t][i] = pid;
         allPinnedIds.add(pid);
       }
@@ -617,20 +632,23 @@ function runSolver(mode = state.scoreMode) {
   let globalPinMask = 0n;
   allPinnedIds.forEach(pid => { globalPinMask |= bitMask.get(pid) || 0n; });
 
-  const baseNums = ScoringEngine.getNumbers(state.lineup, umaById);
+  const baseNums = ScoringEngine.getNumbers(curLineup, byId, null, rawOpp, rawSup, rawRet, rawOppOvr);
+  const baseEffRatings = new Map();
+  activePool.forEach(u => baseEffRatings.set(u.id, ScoringEngine.effectiveTeamRating(u).effectiveRating));
   const top15Rating = [...activePool]
-    .sort((a, b) => ScoringEngine.effectiveTeamRating(b).effectiveRating - ScoringEngine.effectiveTeamRating(a).effectiveRating)
-    .slice(0, 15).reduce((s, u) => s + ScoringEngine.effectiveTeamRating(u).effectiveRating, 0);
+    .sort((a, b) => baseEffRatings.get(b.id) - baseEffRatings.get(a.id))
+    .slice(0, 15).reduce((s, u) => s + baseEffRatings.get(u.id), 0);
   const refNums = { ...baseNums, oppBonus: baseNums.hasOppOverride ? baseNums.oppBonus : ScoringEngine.oppBonus(baseNums.ownRating > 0 ? baseNums.ownRating : top15Rating, baseNums.oppRating) };
 
   const candidatesByTrack = {};
+  const trackMetaByTrack = {};
   Config.TRACKS.forEach(track => {
     const pins = pinnedByTrack[track];
     const pinnedEntries = [];
     let trackPinMask = 0n;
     for (let i = 0; i < 3; i++) {
       if (pins[i]) {
-        const u = umaById.get(pins[i]);
+        const u = byId.get(pins[i]);
         if (u) { pinnedEntries.push({ slotIdx: i, uma: u }); trackPinMask |= bitMask.get(u.id); }
       }
     }
@@ -652,7 +670,22 @@ function runSolver(mode = state.scoreMode) {
       rawElig = [...rawElig, ...extra].slice(0, 18);
     }
 
-    const trackNet = u => { const ev = ScoringEngine.evaluateSingle(u, false, mode, track); return ev.baseScore - ev.rushedPenalty; };
+    const trackCache = new Map();
+    trackMetaByTrack[track] = trackCache;
+    const getTrackMeta = u => {
+      let m = trackCache.get(u.id);
+      if (!m) {
+        const ev = ScoringEngine.evaluateSingle(u, false, mode, track);
+        m = {
+          net: ev.baseScore - ev.rushedPenalty,
+          effectiveRating: ScoringEngine.effectiveTeamRating(u, track).effectiveRating,
+          rushedPenalty: ev.rushedPenalty
+        };
+        trackCache.set(u.id, m);
+      }
+      return m;
+    };
+    const trackNet = u => getTrackMeta(u).net;
     const bestByCS = new Map();
     rawElig.forEach(u => {
       const k = `${getCharaKey(u)}|${u.style}`;
@@ -701,11 +734,11 @@ function runSolver(mode = state.scoreMode) {
         let cur = 0;
         openSlots.forEach(si => { if (cur < p.length) slots[si] = p[cur++].id; });
         const compact = slots.filter(Boolean);
-        const ev = ScoringEngine.evaluateTrack(track, compact, refNums, mode, umaById);
+        const ev = ScoringEngine.evaluateTrack(track, compact, refNums, mode, byId);
         if (ev.trackTotal > bestScore) { bestScore = ev.trackTotal; bestIds = compact; wonTrack = ev.wonTrack; }
       }
       let mask = trackPinMask, ratingSum = 0, rushedSum = 0;
-      full.forEach(u => { mask |= bitMask.get(u.id); ratingSum += ScoringEngine.effectiveTeamRating(u, track).effectiveRating; rushedSum += ScoringEngine.evaluateSingle(u, false, mode, track).rushedPenalty; });
+      full.forEach(u => { const m = getTrackMeta(u); mask |= bitMask.get(u.id); ratingSum += m.effectiveRating; rushedSum += m.rushedPenalty; });
       return { ids: bestIds, mask, ratingSum, rushedSum, distinctStyles, score: bestScore, wonTrack };
     });
 
@@ -742,7 +775,7 @@ function runSolver(mode = state.scoreMode) {
       let runStreak = 0;
       for (let i = 0; i < Config.TRACKS.length; i++) {
         const trName = Config.TRACKS[i];
-        const res = ScoringEngine.evaluateTrack(trName, map[trName], exactNums, mode, umaById, null, runStreak);
+        const res = ScoringEngine.evaluateTrack(trName, map[trName], exactNums, mode, byId, null, runStreak);
         runStreak = res.streakCount;
         total += res.trackTotal;
       }
@@ -769,9 +802,25 @@ function runSolver(mode = state.scoreMode) {
       const pins = pinnedByTrack[t];
       const slots = [null, null, null];
       let fMask = 0n, fR = 0, fRu = 0;
+      const tCache = trackMetaByTrack[t] || new Map();
+      const getFallbackMeta = u => {
+        let m = tCache.get(u.id);
+        if (!m) {
+          const ev = ScoringEngine.evaluateSingle(u, false, mode, t);
+          m = {
+            net: ev.baseScore - ev.rushedPenalty,
+            effectiveRating: ScoringEngine.effectiveTeamRating(u, t).effectiveRating,
+            rushedPenalty: ev.rushedPenalty
+          };
+          tCache.set(u.id, m);
+        }
+        return m;
+      };
       for (let i = 0; i < 3; i++) {
-        if (pins[i] && umaById.has(pins[i])) {
-          slots[i] = pins[i]; fMask |= bitMask.get(pins[i]); fR += ScoringEngine.effectiveTeamRating(umaById.get(pins[i]), t).effectiveRating; fRu += ScoringEngine.evaluateSingle(umaById.get(pins[i]), false, mode, t).rushedPenalty;
+        if (pins[i] && byId.has(pins[i])) {
+          const pu = byId.get(pins[i]);
+          const m = getFallbackMeta(pu);
+          slots[i] = pins[i]; fMask |= bitMask.get(pins[i]); fR += m.effectiveRating; fRu += m.rushedPenalty;
         }
       }
       for (let i = 0; i < 3; i++) {
@@ -780,12 +829,13 @@ function runSolver(mode = state.scoreMode) {
           if (u.excludedFromSolver) continue;
           const b = bitMask.get(u.id);
           if (((used | fMask | globalPinMask) & b) === 0n) {
-            slots[i] = u.id; fMask |= b; fR += ScoringEngine.effectiveTeamRating(u, t).effectiveRating; fRu += ScoringEngine.evaluateSingle(u, false, mode, t).rushedPenalty; break;
+            const m = getFallbackMeta(u);
+            slots[i] = u.id; fMask |= b; fR += m.effectiveRating; fRu += m.rushedPenalty; break;
           }
         }
       }
       const compact = slots.filter(Boolean);
-      const ev = ScoringEngine.evaluateTrack(t, compact, refNums, mode, umaById);
+      const ev = ScoringEngine.evaluateTrack(t, compact, refNums, mode, byId);
       map[t] = compact;
       search(depth + 1, used | fMask, map, approx + ev.trackTotal, wins + (ev.wonTrack ? 1 : 0), rSum + fR, rushed + fRu);
     }
@@ -794,8 +844,8 @@ function runSolver(mode = state.scoreMode) {
   search(0, 0n, {}, 0, 0, 0, 0);
   if (!bestLineup) return null;
 
-  const before = ScoringEngine.evaluateMatch(state.lineup, mode, umaById);
-  const after = ScoringEngine.evaluateMatch(bestLineup, mode, umaById);
+  const before = ScoringEngine.evaluateMatch(curLineup, mode, byId, null, rawOpp, rawSup, rawRet, rawOppOvr);
+  const after = ScoringEngine.evaluateMatch(bestLineup, mode, byId, null, rawOpp, rawSup, rawRet, rawOppOvr);
   return {
     proposedLineup: bestLineup,
     pinnedCount: allPinnedIds.size,

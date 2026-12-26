@@ -72,14 +72,23 @@ function countPinned() {
   return c;
 }
 
+function saveUiState() {
+  try {
+    localStorage.setItem(Config.UI_STORAGE_KEY, JSON.stringify({
+      schemaVersion: Config.SCHEMA_VERSION,
+      activeTab: state.activeTab,
+      selectedTrack: state.selectedTrack,
+      lineupViewMode: state.lineupViewMode,
+      showPresetsBar: state.showPresetsBar
+    }));
+  } catch (_) {}
+}
+
 function saveState() {
   try {
     localStorage.setItem(Config.STORAGE_KEY, JSON.stringify({
       schemaVersion: Config.SCHEMA_VERSION,
-      activeTab: state.activeTab,
-      selectedTrack: state.selectedTrack,
       scoreMode: state.scoreMode,
-      showPresetsBar: state.showPresetsBar,
       oppRatingRaw: state.oppRatingRaw,
       oppBonusOverrideRaw: state.oppBonusOverrideRaw,
       supportBonusRaw: state.supportBonusRaw,
@@ -91,9 +100,14 @@ function saveState() {
       pinnedSlots: state.pinnedSlots
     }));
   } catch (_) {}
+  saveUiState();
 }
 
-function schedulePersist(immediate = false) {
+function schedulePersist(immediate = false, persistRoster = true) {
+  if (!persistRoster) {
+    saveUiState();
+    return;
+  }
   if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
   if (immediate) saveState();
   else persistTimer = setTimeout(() => { persistTimer = null; saveState(); }, 300);
@@ -102,9 +116,11 @@ function schedulePersist(immediate = false) {
 function loadState() {
   try {
     const raw = localStorage.getItem(Config.STORAGE_KEY);
+    const uiRaw = localStorage.getItem(Config.UI_STORAGE_KEY);
+    const uiParsed = uiRaw ? JSON.parse(uiRaw) : {};
     if (raw) {
       const parsed = JSON.parse(raw);
-      state = { ...state, ...parsed, lastOptResult: null };
+      state = { ...state, ...parsed, ...uiParsed, lastOptResult: null };
       state.umas = (Array.isArray(state.umas) ? state.umas : []).map(u => {
         const norm = ScoringEngine.normalizeAptStats(u);
         const st = normStartSkill(u);
@@ -116,6 +132,7 @@ function loadState() {
       state.pinnedSlots = sanitizePinned(state.pinnedSlots, state.lineup);
       return;
     }
+    if (uiRaw) state = { ...state, ...uiParsed, lastOptResult: null };
   } catch (_) {}
   state.umas = [];
   rebuildIndex();
@@ -125,11 +142,11 @@ function loadState() {
   saveState();
 }
 
-function commit({ reindex = false, san = false, invalidate = true, immediate = false } = {}) {
+function commit({ reindex = false, san = false, invalidate = true, immediate = false, persistRoster = true } = {}) {
   if (reindex) rebuildIndex();
   if (san) { state.lineup = sanitizeLineup(state.lineup); state.pinnedSlots = sanitizePinned(state.pinnedSlots, state.lineup); }
   if (invalidate) state.lastOptResult = null;
-  schedulePersist(immediate);
+  schedulePersist(immediate, persistRoster);
   render();
 }
 
@@ -422,7 +439,7 @@ function renderPresetsPanel(match) {
         <button type="button" class="btn btn-primary" style="min-height:36px;width:100%;font-size:12px;" onclick="savePreset(${idx})">Save Current</button>
       </div>`;
     }
-    const ev = ScoringEngine.evaluateMatch(sanitizeLineup(p.snapshot.lineup), state.scoreMode, umaById, p.snapshot.runnerFinishes || null);
+    const ev = ScoringEngine.evaluateMatch(sanitizeLineup(p.snapshot.lineup), state.scoreMode, umaById, p.snapshot.runnerFinishes || null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw);
     const diff = ev.grandTotal - match.grandTotal;
     const tDiff = ev.grandTotal - match.nums.retentionTarget;
     const rk = getTeamRank(ev.nums.ownRating);
@@ -1060,7 +1077,7 @@ function renderToolsView(match) {
 }
 
 function render() {
-  const match = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById);
+  const match = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw);
   renderHeader(match);
   ['tracks', 'pool', 'optimize', 'tools'].forEach(tab => {
     document.getElementById(`dnav-${tab}`)?.classList.toggle('active', state.activeTab === tab);
@@ -1081,15 +1098,15 @@ function syncHeaderInputs() {
   document.getElementById('hdr-retention-input').value = state.retentionTargetRaw;
 }
 
-function setTab(tab) { state.activeTab = tab; commit({ invalidate: false }); window.scrollTo({ top: 0, behavior: 'auto' }); }
+function setTab(tab) { state.activeTab = tab; commit({ invalidate: false, persistRoster: false }); window.scrollTo({ top: 0, behavior: 'auto' }); }
 function toggleTelemetryDrawer() {
   state.telemetryOpen = !state.telemetryOpen;
   document.getElementById('telemetry-drawer').classList.toggle('open', state.telemetryOpen);
 }
-function selectTrack(t) { state.selectedTrack = t; commit({ invalidate: false }); }
-function setLineupViewMode(m) { state.lineupViewMode = m; commit({ invalidate: false }); }
+function selectTrack(t) { state.selectedTrack = t; commit({ invalidate: false, persistRoster: false }); }
+function setLineupViewMode(m) { state.lineupViewMode = m; commit({ invalidate: false, persistRoster: false }); }
 function setScoreMode(m) { state.scoreMode = m; commit({ invalidate: true }); }
-function togglePresetsBar() { state.showPresetsBar = !state.showPresetsBar; commit({ invalidate: false }); }
+function togglePresetsBar() { state.showPresetsBar = !state.showPresetsBar; commit({ invalidate: false, persistRoster: false }); }
 
 function updateOpponentRating(v) { state.oppRatingRaw = v; commit({ invalidate: true }); }
 function updateOppBonusOverride(v) {
@@ -1102,7 +1119,7 @@ function updateSupportBonus(v) { state.supportBonusRaw = v; commit({ invalidate:
 function updateRetentionTarget(v) { state.retentionTargetRaw = v; commit({ invalidate: false }); }
 function setRetentionPreset(val) { state.retentionTargetRaw = String(val); syncHeaderInputs(); commit({ invalidate: false }); }
 function applyOppOffset(offset) {
-  const nums = ScoringEngine.getNumbers(state.lineup, umaById);
+  const nums = ScoringEngine.getNumbers(state.lineup, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw);
   state.oppRatingRaw = String(Math.max(0, Math.round((nums.ownRating + offset) / 500) * 500));
   state.oppBonusOverrideRaw = '';
   syncHeaderInputs();
@@ -1112,7 +1129,7 @@ function applyOppOffset(offset) {
 function updateSpField(field, val) {
   state.spTool[field] = val;
   schedulePersist(false);
-  const match = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById);
+  const match = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw);
   const out = document.getElementById('sp-output');
   if (out) out.innerHTML = buildSpOutput(match);
 }
@@ -1121,7 +1138,7 @@ function updateWhatIf(which, val) {
   const n = safeNum(val, 0);
   if (which === 'own') { state.whatIf.ownRatingDelta = n; document.getElementById('wi-own-lbl').textContent = `${n >= 0 ? '+' : ''}${n.toLocaleString()}`; }
   else { state.whatIf.oppRatingDelta = n; document.getElementById('wi-opp-lbl').textContent = `${n >= 0 ? '+' : ''}${n.toLocaleString()}`; }
-  const match = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById);
+  const match = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw);
   const out = document.getElementById('whatif-output');
   if (out) out.innerHTML = buildWhatIfOutput(match);
 }
@@ -1322,7 +1339,7 @@ function renderSwapList() {
   if (!swapTarget) return;
   const { track, slotIdx } = swapTarget;
   const curId = state.lineup[track]?.[slotIdx] || null;
-  const baseTrack = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById).tracks[track].trackTotal;
+  const baseTrack = ScoringEngine.evaluateMatch(state.lineup, state.scoreMode, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw).tracks[track].trackTotal;
   const assigned = {};
   Config.TRACKS.forEach(t => (state.lineup[t] || []).forEach((id, i) => { assigned[id] = { track: t, slot: i }; }));
   const q = (state.swapSearchQuery || '').trim().toLowerCase();
@@ -1342,7 +1359,7 @@ function renderSwapList() {
         if (curId) simLineup[loc.track][loc.slot] = curId; else simLineup[loc.track].splice(loc.slot, 1);
       }
       simLineup[track][slotIdx] = u.id;
-      const simTrack = ScoringEngine.evaluateMatch(sanitizeLineup(simLineup), state.scoreMode, umaById).tracks[track].trackTotal;
+      const simTrack = ScoringEngine.evaluateMatch(sanitizeLineup(simLineup), state.scoreMode, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw).tracks[track].trackTotal;
       return { u, loc, delta: Math.round(simTrack - baseTrack) };
     })
     .sort((a, b) => b.delta - a.delta)
@@ -1516,7 +1533,7 @@ function deleteUma(id) {
 }
 
 function executeAutoOptimize() {
-  const res = runSolver(state.scoreMode);
+  const res = runSolver({ mode: state.scoreMode, umas: state.umas, lineup: state.lineup, pinnedSlots: state.pinnedSlots, byId: umaById, oppRatingRaw: state.oppRatingRaw, supportBonusRaw: state.supportBonusRaw, retentionTargetRaw: state.retentionTargetRaw, oppBonusOverrideRaw: state.oppBonusOverrideRaw });
   if (!res) { showToast('Need at least 2 active Umas to run the optimizer.'); return; }
   state.lastOptResult = res;
   render();
@@ -1652,7 +1669,7 @@ function importJsonPayload(mode) {
     closeModal('json-modal');
     const autoOpt = document.getElementById('imp-auto-opt').checked && state.umas.length >= 2 && !(res.kind === 'backup' && mode === 'replace' && res.lineup);
     if (autoOpt) {
-      const opt = runSolver(state.scoreMode);
+      const opt = runSolver({ mode: state.scoreMode, umas: state.umas, lineup: state.lineup, pinnedSlots: state.pinnedSlots, byId: umaById, oppRatingRaw: state.oppRatingRaw, supportBonusRaw: state.supportBonusRaw, retentionTargetRaw: state.retentionTargetRaw, oppBonusOverrideRaw: state.oppBonusOverrideRaw });
       if (opt) state.lineup = sanitizeLineup(opt.proposedLineup);
     }
     commit({ san: true, immediate: true });
