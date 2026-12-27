@@ -18,7 +18,7 @@
           <div class="brand-mark" aria-hidden="true">TT</div>
           <div>
             <div class="badge-row">
-              <span class="pill cyan">TEAM TRIALS v2</span>
+              <span class="pill cyan">Team Trials Tool</span>
               <span id="hdr-validity" class="pill warn">0/15 Active</span>
               <span id="hdr-wins" class="pill warn">0/5 1st</span>
               <span id="hdr-target-pill" class="pill danger">BELOW</span>
@@ -98,10 +98,6 @@
               <input id="hdr-retention-input" type="number" min="0" max="5000000" step="5000"
                 class="compact-input mono" style="width:110px;" aria-label="Retention Target Score"
                 oninput="updateRetentionTarget(this.value)" />
-              <div class="chip-row">
-                <button type="button" id="preset-cutoff" class="chip-btn" onclick="setRetentionPreset(1050000)">1.05M</button>
-                <button type="button" id="preset-safe" class="chip-btn" onclick="setRetentionPreset(1150000)">1.15M</button>
-              </div>
             </div>
             <div class="progress-track">
               <div id="hdr-retention-fill" class="progress-fill danger" style="width:0%;"></div>

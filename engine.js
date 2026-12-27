@@ -11,92 +11,11 @@ const Config = Object.freeze({
     'End Closer': 'End'
   },
   WINSTREAK_BY_COUNT: [0, 0, 0.02, 0.03, 0.04, 0.05],
-  WIN_MARGINS: [[0,'None (+0)'],[1000,'1/2 Length (+1,000)'],[1100,'3/4 Length (+1,100)'],[1200,'1 Length (+1,200)'],[1300,'1 1/4 Lengths (+1,300)'],[1400,'1 1/2 Lengths (+1,400)'],[1500,'1 3/4 Lengths (+1,500)'],[1600,'2 Lengths (+1,600)'],[1700,'2 1/2 Lengths (+1,700)'],[1800,'3 Lengths (+1,800)'],[1900,'3 1/2 Lengths (+1,900)'],[2000,'4 Lengths (+2,000)'],[2100,'5 Lengths (+2,100)'],[2200,'6 Lengths (+2,200)'],[2300,'7 Lengths (+2,300)'],[2400,'8 Lengths (+2,400)'],[2500,'9 Lengths (+2,500)'],[2600,'10 Lengths (+2,600)'],[3000,'Distance (+3,000)'],[2000,'Neck (+2,000)'],[3000,'Head (+3,000)'],[5000,'Nose (+5,000)']],
+  WIN_MARGINS: [[0,'None (+0)'],[1000,'1/2 Length (+1,000)'],[1100,'3/4 Length (+1,100)'],[1200,'1 Length (+1,200)'],[1300,'1 1/4 Lengths (+1,300)'],[1400,'1 1/2 Lengths (+1,400)'],[1500,'1 3/4 Lengths (+1,500)'],[1600,'2 Lengths (+1,600)'],[1700,'2 1/2 Lengths (+1,700)'],[1800,'3 Lengths (+1,800)'],[1900,'3 1/2 Lengths (+1,900)'],[2000,'4 Lengths / Neck (+2,000)'],[2100,'5 Lengths (+2,100)'],[2200,'6 Lengths (+2,200)'],[2300,'7 Lengths (+2,300)'],[2400,'8 Lengths (+2,400)'],[2500,'9 Lengths (+2,500)'],[2600,'10 Lengths (+2,600)'],[3000,'Distance / Head (+3,000)'],[5000,'Nose (+5,000)']],
   APT_LABELS: { 8: 'S', 7: 'A', 6: 'B', 5: 'C', 4: 'D', 3: 'E', 2: 'F', 1: 'G' },
   APT_SURF_DIST_MOD: { 8: 0.02, 7: 0.00, 6: -0.10, 5: -0.20, 4: -0.30, 3: -0.40, 2: -0.50, 1: -0.70 },
   APT_STYLE_MOD: { 8: 0.02, 7: 0.00, 6: -0.05, 5: -0.10, 4: -0.15, 3: -0.20, 2: -0.25, 1: -0.30 },
-  WHITE_ENDING_IN_1: new Set([200961, 201051, 201061, 201071, 201081, 201091, 201241, 201251, 201281, 201351, 201441])
-});
-
-const MasterCatalog = Object.freeze({
-  CHARA_NAMES: {
-    1001: 'Special Week', 1002: 'Silence Suzuka', 1003: 'Tokai Teio', 1004: 'Maruzensky',
-    1005: 'Fuji Kiseki', 1006: 'Oguri Cap', 1007: 'Gold Ship', 1008: 'Vodka',
-    1009: 'Daiwa Scarlet', 1010: 'Taiki Shuttle', 1011: 'Grass Wonder', 1012: 'Hishi Amazon',
-    1013: 'Mejiro McQueen', 1014: 'El Condor Pasa', 1015: 'T.M. Opera O', 1016: 'Narita Brian',
-    1017: 'Symboli Rudolf', 1018: 'Air Groove', 1019: 'Agnes Digital', 1020: 'Seiun Sky',
-    1021: 'Tamamo Cross', 1022: 'Fine Motion', 1023: 'Biwa Hayahide', 1024: 'Mayano Top Gun',
-    1025: 'Manhattan Cafe', 1026: 'Mihono Bourbon', 1027: 'Mejiro Ryan', 1028: 'Hishi Akebono',
-    1029: 'Yukino Bijin', 1030: 'Rice Shower', 1031: 'Ines Fujin', 1032: 'Agnes Tachyon',
-    1033: 'Admire Vega', 1034: 'Inari One', 1035: 'Winning Ticket', 1036: 'Air Shakur',
-    1037: 'Eishin Flash', 1038: 'Curren Chan', 1039: 'Kawakami Princess', 1040: 'Gold City',
-    1041: 'Sakura Bakushin O', 1042: 'Seeking the Pearl', 1043: 'Shinko Windy', 1044: 'Sweep Tosho',
-    1045: 'Super Creek', 1046: 'Smart Falcon', 1047: 'Zenno Rob Roy', 1048: 'Tosen Jordan',
-    1049: 'Nakayama Festa', 1050: 'Narita Taishin', 1051: 'Nishino Flower', 1052: 'Haru Urara',
-    1053: 'Bamboo Memory', 1054: 'Biko Pegasus', 1055: 'Marvelous Sunday', 1056: 'Matikanefukukitaru',
-    1057: 'Mr. C.B.', 1058: 'Meisho Doto', 1059: 'Mejiro Dober', 1060: 'Nice Nature',
-    1061: 'King Halo', 1062: 'Matikanetannhauser', 1063: 'Ikuno Dictus', 1064: 'Mejiro Palmer',
-    1065: 'Daitaku Helios', 1066: 'Twin Turbo', 1067: 'Satono Diamond', 1068: 'Kitasan Black',
-    1069: 'Sakura Chiyono O', 1070: 'Sirius Symboli', 1071: 'Mejiro Ardan', 1072: 'Yaeno Muteki',
-    1073: 'Tsurumaru Tsuyoshi', 1074: 'Mejiro Bright', 1075: 'Daring Tact', 1076: 'Sakura Laurel',
-    1077: 'Narita Top Road', 1078: 'Yamanin Zephyr', 1079: 'Furioso', 1080: 'Transcend',
-    1081: 'Espoir City', 1082: 'North Flight', 1083: 'Symboli Kris S', 1084: 'Tanino Gimlet',
-    1085: 'Daiichi Ruby', 1086: 'Mejiro Ramonu', 1087: 'Aston Machan', 1088: 'Satono Crown',
-    1089: 'Cheval Grand', 1090: 'Verxina', 1091: 'Vivlos', 1092: 'Sounds of Earth',
-    1093: 'K.S. Miracle', 1094: 'Jungle Pocket', 1095: 'Believe', 1096: 'No Reason',
-    1097: 'Still in Love', 1098: 'Copano Rickey', 1099: 'Hokko Tarumae', 1100: 'Wonder Acute',
-    1101: 'Samson Big', 1103: 'Katsuragi Ace', 1104: 'Neo Universe', 1105: 'Hishi Miracle',
-    1106: 'Tap Dance City', 1107: 'Duramente', 1108: 'Rhein Kraft', 1109: 'Cesario',
-    1110: 'Air Messiah', 1111: 'Daring Heart', 1112: 'Fusaichi Pandora', 1113: 'Buena Vista',
-    1114: 'Orfevre', 1115: 'Gentildonna', 1116: 'Win Variation', 1117: 'Dream Journey',
-    1118: 'Calstone Light O', 1119: 'Durandal'
-  },
-  CARD_VARIANTS: {
-    100102: 'Special Week (Swimsuit)', 100103: 'Special Week (Supreme Commander)',
-    100302: 'Tokai Teio (Beyond the Horizon)', 100402: 'Maruzensky (Summer)',
-    100602: 'Oguri Cap (Christmas)', 100702: 'Gold Ship (Summer)',
-    100902: 'Daiwa Scarlet (Christmas)', 101002: 'Taiki Shuttle (Camp)',
-    101102: 'Grass Wonder (Cleric)', 101302: 'Mejiro McQueen (End of the Skies)',
-    101402: 'El Condor Pasa (Fantasy)', 101502: 'T.M. Opera O (New Year)',
-    101702: 'Symboli Rudolf (Festival)', 101802: 'Air Groove (Wedding)',
-    102002: 'Seiun Sky (Ballroom)', 102302: 'Biwa Hayahide (Christmas)',
-    102402: 'Mayano Top Gun (Wedding)', 102602: "Mihono Bourbon (Valentine's)",
-    102702: "Mejiro Ryan (Valentine's)", 103002: 'Rice Shower (Halloween)',
-    103802: 'Curren Chan (Wedding)', 104502: 'Super Creek (Halloween)',
-    105902: 'Mejiro Dober (Alt)', 106002: 'Nice Nature (Cheer)',
-    106102: 'King Halo (Cheer)', 106702: 'Satono Diamond (New Year)',
-    106802: 'Kitasan Black (New Year)'
-  },
-  SKILL_NAMES: {
-    200011: 'Right-Handed ◎', 200012: 'Right-Handed ○', 200021: 'Left-Handed ◎', 200022: 'Left-Handed ○',
-    200031: 'Spring Runner ◎', 200032: 'Spring Runner ○', 200041: 'Summer Runner ◎', 200042: 'Summer Runner ○',
-    200051: 'Fall Runner ◎', 200052: 'Fall Runner ○', 200061: 'Winter Runner ◎', 200062: 'Winter Runner ○',
-    200071: 'Outer Post Proficiency ◎', 200072: 'Outer Post Proficiency ○', 200081: 'Maverick ◎', 200082: 'Maverick ○',
-    200091: 'Long Shot ◎', 200092: 'Long Shot ○', 200101: 'Sympathy ◎', 200102: 'Sympathy ○',
-    200111: 'Lone Wolf ◎', 200112: 'Lone Wolf ○', 200121: 'Tokyo Racecourse ◎', 200122: 'Tokyo Racecourse ○',
-    200131: 'Nakayama Racecourse ◎', 200132: 'Nakayama Racecourse ○', 200141: 'Hanshin Racecourse ◎', 200142: 'Hanshin Racecourse ○',
-    200151: 'Kyoto Racecourse ◎', 200152: 'Kyoto Racecourse ○', 200161: 'Chukyo Racecourse ◎', 200162: 'Chukyo Racecourse ○',
-    200231: 'Standard Distance ◎', 200232: 'Standard Distance ○', 200241: 'Non-Standard Distance ◎', 200242: 'Non-Standard Distance ○',
-    200251: 'Firm Conditions ◎', 200252: 'Firm Conditions ○', 200261: 'Wet Conditions ◎', 200262: 'Wet Conditions ○',
-    200281: 'Sunny Days ◎', 200282: 'Sunny Days ○', 200291: 'Cloudy Days ◎', 200292: 'Cloudy Days ○',
-    200331: 'Professor of Curvature', 200332: 'Corner Adept ○', 200341: 'Beeline Burst', 200342: 'Straightaway Adept',
-    200351: 'Swinging Maestro', 200352: 'Corner Recovery ○', 200361: 'Breath of Fresh Air', 200362: 'Straightaway Recovery',
-    200371: 'Gourmand', 200372: 'Hydrate', 200381: 'Race Planner', 200382: 'Preferred Position',
-    200401: 'Cooldown', 200402: 'Deep Breaths', 200431: 'Rushing Gale!', 200432: 'Straightaway Acceleration',
-    200441: 'In Body and Mind', 200442: 'Homestretch Haste', 200451: 'Furious Feat', 200452: 'Up-Tempo',
-    200461: 'No Stopping Me!', 200462: 'Nimble Navigator', 200481: 'Unrestrained', 200482: 'Final Push',
-    200491: 'Concentration', 200493: 'Focus', 200511: 'Taking the Lead', 200512: 'Early Lead',
-    200531: 'Escape Artist', 200532: 'Fast-Paced', 200541: 'Speed Star', 200542: 'Prepared to Pass',
-    200551: 'On Your Left!', 200552: 'Slick Stride', 200561: 'Rising Dragon', 200562: 'Outer Swell',
-    200571: 'Encroaching Shadow', 200572: 'Straightaway Spurt', 200581: 'Sleeping Lion', 200582: 'Standing By',
-    200641: 'Technician', 200642: 'Savvy', 200651: 'Center Stage', 200652: 'Prudent Positioning',
-    200701: 'Mile Maven', 200702: 'Shrewd Step', 200711: 'Killer Tunes', 200712: 'Tempo Up',
-    200961: 'Groundwork', 200962: 'Early Strategy', 201051: 'Tail Held High', 201052: "Playtime's Over!",
-    201061: 'Slipstream', 201071: 'Ramp Up', 201081: "It's On!", 201091: 'Igniter',
-    201101: 'Triumphant Pulse', 201111: 'Angling and Scheming', 201121: 'Red Shift',
-    201131: 'Shooting for Victory!', 201141: "Let's Pump Some Iron!", 201241: 'Trackblazer',
-    201251: 'Highlander', 201281: 'Top Pick', 201351: 'Unyielding Spirit', 201441: 'Valiant'
-  }
+  WHITE_ENDING_IN_1: new Set([200961, 201241, 201251])
 });
 
 function safeNum(v, fb = 0) {
@@ -244,8 +163,8 @@ const SkillMechanics = Object.freeze({
       if (this.isNegative(meta)) return 'negative';
       if (meta.r >= 3 && meta.r <= 5) return 'unique';
       if (sid >= 900000 && sid < 1000000) return 'inherited';
-      if (meta.t1 === -1) return 'green';
       if (meta.r === 2 || meta.r === 6) return 'gold';
+      if (meta.cat === 0) return 'green';
       return 'white';
     }
     if (sid >= 100000 && sid < 200000) return 'unique';
@@ -270,14 +189,14 @@ const SkillMechanics = Object.freeze({
       const meta = this.getSkill(sid);
       const cat = this.classifySkill(meta, sid);
       if (cat === 'negative') continue;
-      const stType = meta ? this.startSkillType(meta) : (sid === 200431 ? 'conc' : sid === 200432 ? 'focus' : null);
-      if (stType === 'conc') startSkill = 'conc';
-      else if (stType === 'focus' && startSkill !== 'conc') startSkill = 'focus';
       const branch = (track && meta) ? this.matchingBranch(meta, track, styleName) : 1;
       if (!branch) { inactiveCount++; continue; }
       activeCount++;
       const rp = this.recoveryPct(meta, branch);
       if (rp > 0) { recCount++; recPct += rp; }
+      const stType = meta ? this.startSkillType(meta) : null;
+      if (stType === 'conc') startSkill = 'conc';
+      else if (stType === 'focus' && startSkill === 'none') startSkill = 'focus';
       if (cat === 'unique') { uniqueActive = true; uniqueLvl = Math.max(uniqueLvl, clamp(Math.round(safeNum(sk.level, 1)), 1, 10)); }
       else if (cat === 'gold') gold++;
       else if (cat === 'green') green++;
@@ -410,7 +329,6 @@ const ScoringEngine = {
     const greenPts = greenCnt * 500 * (mode === 'ceiling' ? 1.0 : 0.90);
 
     const st = skillFit ? skillFit.startSkill : normStartSkill(uma);
-
     const startProb = mode === 'ceiling' ? 1.0
       : st === 'conc' ? (0.50 * rawWitProb + 0.20 * (1 - rawWitProb))
       : st === 'focus' ? ((0.20 / 0.9) * rawWitProb + 0.20 * (1 - rawWitProb))
@@ -591,24 +509,22 @@ const ScoringEngine = {
 const CharaImporter = {
   resolveName(cardId, charaId) {
     const cid = Math.round(safeNum(cardId, 0));
-    if (MasterCatalog.CARD_VARIANTS[cid]) return MasterCatalog.CARD_VARIANTS[cid];
     const base = cid >= 100000 ? Math.floor(cid / 100) : Math.round(safeNum(charaId, 0));
     const outfit = cid >= 100000 ? cid % 100 : 1;
     const dbChara = SkillMechanics.getChara(base);
-    const label = dbChara?.n || MasterCatalog.CHARA_NAMES[base] || (base > 0 ? `Uma #${base}` : 'Trained Uma');
+    const label = dbChara?.n || (base > 0 ? `Uma #${base}` : 'Trained Uma');
     return outfit > 1 ? `${label} (Alt ${outfit})` : label;
   },
 
   resolveSkillLabel(sid, cat, lvl) {
     const dbSkill = SkillMechanics.getSkill(sid);
     if (dbSkill?.n) return dbSkill.n;
-    if (MasterCatalog.SKILL_NAMES[sid]) return MasterCatalog.SKILL_NAMES[sid];
     if (cat === 'unique' || cat === 'inherited') {
       const base = Math.floor((sid % 100000) / 100) + 1000;
-      const owner = SkillMechanics.getChara(base)?.n || MasterCatalog.CHARA_NAMES[base];
-      return owner ? `${owner} ${cat === 'unique' ? `Unique (Lv.${lvl})` : '(Inherited)'}` : `${cat === 'unique' ? 'Unique' : 'Inherited'} #${sid}`;
+      const owner = SkillMechanics.getChara(base)?.n;
+      if (owner) return `${owner} (${cat === 'inherited' ? 'Inh' : 'Lv.' + lvl})`;
     }
-    return `${cat === 'green' ? 'Green' : cat === 'gold' ? 'Gold' : 'White'} #${sid}`;
+    return `Skill #${sid}`;
   },
 
   parseRaw(raw, opts = {}) {
@@ -663,9 +579,9 @@ const CharaImporter = {
       const meta = SkillMechanics.getSkill(sid);
       const cat = SkillMechanics.classifySkill(meta, sid);
       if (cat === 'negative') return;
-      const stType = meta ? SkillMechanics.startSkillType(meta) : (sid === 200431 ? 'conc' : sid === 200432 ? 'focus' : null);
+      const stType = meta ? SkillMechanics.startSkillType(meta) : null;
       if (stType === 'conc') startSkill = 'conc';
-      else if (stType === 'focus' && startSkill !== 'conc') startSkill = 'focus';
+      else if (stType === 'focus' && startSkill === 'none') startSkill = 'focus';
       if (cat === 'unique') uniqueLvl = Math.max(uniqueLvl, slv);
       else if (cat === 'gold') gold++;
       else if (cat === 'green') green++;

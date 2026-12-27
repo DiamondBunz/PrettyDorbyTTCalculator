@@ -1,6 +1,6 @@
 let state = {
   activeTab: 'tracks',
-  selectedTrack: 'Medium',
+  selectedTrack: 'Sprint',
   lineupViewMode: 'detail',
   scoreMode: 'expected',
   showPresetsBar: false,
@@ -12,10 +12,10 @@ let state = {
   poolVisibleLimit: 40,
   swapSearchQuery: '',
   swapEligibleOnly: false,
-  oppRatingRaw: '315000',
+  oppRatingRaw: '',
   oppBonusOverrideRaw: '',
-  supportBonusRaw: '32',
-  retentionTargetRaw: '1150000',
+  supportBonusRaw: '',
+  retentionTargetRaw: '',
   presets: createDefaultPresets(),
   spTool: { goldCostRaw: '340', white1CostRaw: '140', white2CostRaw: '160' },
   whatIf: { ownRatingDelta: 0, oppRatingDelta: 0 },
@@ -424,8 +424,6 @@ function renderHeader(match) {
   fill.style.width = `${n.retentionTarget > 0 ? clamp((match.grandTotal / n.retentionTarget) * 100, 0, 100) : 100}%`;
   fill.classList.toggle('danger', delta < 0);
 
-  document.getElementById('preset-cutoff')?.classList.toggle('active', n.retentionTarget === 1050000);
-  document.getElementById('preset-safe')?.classList.toggle('active', n.retentionTarget === 1150000);
 }
 
 function renderPresetsPanel(match) {
@@ -1117,7 +1115,6 @@ function updateOppBonusOverride(v) {
 }
 function updateSupportBonus(v) { state.supportBonusRaw = v; commit({ invalidate: true }); }
 function updateRetentionTarget(v) { state.retentionTargetRaw = v; commit({ invalidate: false }); }
-function setRetentionPreset(val) { state.retentionTargetRaw = String(val); syncHeaderInputs(); commit({ invalidate: false }); }
 function applyOppOffset(offset) {
   const nums = ScoringEngine.getNumbers(state.lineup, umaById, null, state.oppRatingRaw, state.supportBonusRaw, state.retentionTargetRaw, state.oppBonusOverrideRaw);
   state.oppRatingRaw = String(Math.max(0, Math.round((nums.ownRating + offset) / 500) * 500));
