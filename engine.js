@@ -1,7 +1,6 @@
 const Config = Object.freeze({
-  STORAGE_KEY: 'uma_tt_optimizer_pro_v5',
-  UI_STORAGE_KEY: 'uma_tt_ui_v5',
-  SCHEMA_VERSION: 5,
+  STORAGE_KEY: 'uma_tt_optimizer',
+  UI_STORAGE_KEY: 'uma_tt_ui',
   TRACKS: ['Sprint', 'Mile', 'Medium', 'Long', 'Dirt'],
   STYLES: ['Front Runner', 'Pace Chaser', 'Late Surger', 'End Closer'],
   STYLE_SHORT: {
@@ -69,9 +68,9 @@ const SkillMechanics = Object.freeze({
   DIST_CODE: { Sprint: 1, Mile: 2, Medium: 3, Long: 4, Dirt: 2 },
   GROUND_CODE: { Sprint: 1, Mile: 1, Medium: 1, Long: 1, Dirt: 2 },
   STYLE_CODE: { 'Front Runner': 1, 'Pace Chaser': 2, 'Late Surger': 3, 'End Closer': 4 },
-  STAMINA_REQ: { Sprint: 600, Mile: 750, Medium: 950, Long: 1200, Dirt: 750 },
+  STAMINA_REQ: { Sprint: 100, Mile: 600, Medium: 750, Long: 950, Dirt: 600 },
   STAMINA_STYLE_MULT: { 'Front Runner': 0.96, 'Pace Chaser': 1.05, 'Late Surger': 0.98, 'End Closer': 0.95 },
-  STAMINA_REF_HP: { Sprint: 2600, Mile: 3000, Medium: 3400, Long: 3800, Dirt: 3000 },
+  STAMINA_REF_HP: { Sprint: 1200, Mile: 2200, Medium: 2800, Long: 3200, Dirt: 2200 },
   getDb() { return typeof MasterDB === 'object' && MasterDB ? MasterDB : null; },
   getSkill(sid) {
     const db = this.getDb();
@@ -94,6 +93,7 @@ const SkillMechanics = Object.freeze({
   },
   exprMatches(expr, dist, ground, style) {
     if (!expr) return true;
+    if (String(expr).trim() === '0') return false;
     const orParts = String(expr).split('@');
     for (let i = 0; i < orParts.length; i++) {
       const andParts = orParts[i].split('&');
@@ -303,7 +303,7 @@ const ScoringEngine = {
 
   oppBonus(ownRating, oppRating) {
     if (oppRating <= 0) return 0;
-    return oppRating / Math.max(10000, ownRating + 200000 - oppRating);
+    return Math.min(5, oppRating / Math.max(10000, ownRating + 200000 - oppRating));
   },
 
   evaluateSingle(uma, hasOverlap, mode, track = null, override = null) {
@@ -362,7 +362,7 @@ const ScoringEngine = {
     });
     const oppRating = clamp(safeNum(rawOpp, 0), 0, 2000000);
     const supportBonus = clamp(safeNum(rawSup, 0), 0, 200) / 100;
-    const retentionTarget = Math.max(0, safeNum(rawRet, 1150000));
+    const retentionTarget = Math.max(0, safeNum(rawRet, 0));
     const ovrTrim = String(rawOppOvr ?? '').trim();
     const hasOppOverride = ovrTrim !== '' && Number.isFinite(Number(ovrTrim)) && Number(ovrTrim) >= 0;
     const estOppBonus = this.oppBonus(ownRating, oppRating);
@@ -435,7 +435,7 @@ const ScoringEngine = {
       const rawSum = ev.baseScore + sweepShare;
       const finalScore = Math.max(0, rawSum * mult - ev.rushedPenalty);
       trackTotal += finalScore;
-      placementTotal += (ev.finishPts + ev.winMarginPts);
+      placementTotal += (ev.finishPts + ev.winMarginPts + sweepShare);
       skillsTotal += (ev.uniquePts + ev.goldPts + ev.whitePts + ev.greenPts);
       posStartTimeTotal += (ev.startPts + ev.posPts + ev.timePts);
       multBonusTotal += rawSum * (mult - 1) - ev.rushedPenalty;
@@ -639,7 +639,7 @@ const CharaImporter = {
     }
     const list = Array.isArray(parsed) ? parsed
       : parsed?.trained_chara_array || parsed?.data?.trained_chara_array || parsed?.trained_chara || null;
-    if (!list) throw new Error('JSON must be a trained_chara_data.json array or an optimizer backup object.');
+    if (!list) throw new Error('JSON must be a trained_chara_data.json dump or an optimizer backup object.');
     const valid = list.filter(x => x && typeof x === 'object' && ('card_id' in x || 'rank_score' in x || 'skill_array' in x));
     if (!valid.length) throw new Error('No valid trained character entries found in JSON.');
     return { kind: 'game_dump', umas: this.disambiguate(valid.map(x => this.parseRaw(x, opts))), lineup: null };
@@ -704,6 +704,29 @@ function runSolver(ctx = {}) {
 
   const candidatesByTrack = {};
   const trackMetaByTrack = {};
+  Config.TRACKS.forEach(tr => { trackMetaByTrack[tr] = new Map(); });
+  const isGradeBOn = (u, tr) => {
+    const { aptitudes } = ScoringEngine.normalizeAptStats(u);
+    return (tr === 'Dirt' ? aptitudes.dirt : aptitudes.turf) >= 6 && (tr === 'Dirt' ? aptitudes.Mile : aptitudes[tr]) >= 6;
+  };
+  const getTrackMetaFor = (u, tr) => {
+    const cache = trackMetaByTrack[tr];
+    let m = cache.get(u.id);
+    if (!m) {
+      const ev = ScoringEngine.evaluateSingle(u, false, mode, tr);
+      const sf = ev.skillFit;
+      const totSk = sf ? (sf.activeCount + sf.inactiveCount) : 0;
+      m = {
+        net: ev.baseScore - ev.rushedPenalty,
+        effectiveRating: ScoringEngine.effectiveTeamRating(u, tr).effectiveRating,
+        rushedPenalty: ev.rushedPenalty,
+        activeRatio: totSk > 0 ? sf.activeCount / totSk : 1
+      };
+      cache.set(u.id, m);
+    }
+    return m;
+  };
+
   Config.TRACKS.forEach(track => {
     const pins = pinnedByTrack[track];
     const pinnedEntries = [];
@@ -717,52 +740,42 @@ function runSolver(ctx = {}) {
     const forbiddenOther = globalPinMask ^ trackPinMask;
     const openSlots = [0, 1, 2].filter(i => !pins[i]);
     const needed = openSlots.length;
-    const isGradeB = u => {
-      const { aptitudes } = ScoringEngine.normalizeAptStats(u);
-      return (track === 'Dirt' ? aptitudes.dirt : aptitudes.turf) >= 6 && (track === 'Dirt' ? aptitudes.Mile : aptitudes[track]) >= 6;
-    };
+    const isGradeB = u => isGradeBOn(u, track);
 
     let rawElig = activePool.filter(u => !u.excludedFromSolver && u.eligible?.includes(track) && isGradeB(u) && ((bitMask.get(u.id) & globalPinMask) === 0n));
     if (rawElig.length < needed) {
       const extra = activePool.filter(u => !u.excludedFromSolver && isGradeB(u) && ((bitMask.get(u.id) & globalPinMask) === 0n) && !rawElig.some(e => e.id === u.id));
-      rawElig = [...rawElig, ...extra].slice(0, 18);
+      rawElig = [...rawElig, ...extra];
     }
-    if (rawElig.length < needed && activePool.length <= 4) {
+    if (rawElig.length < needed) {
       const extra = activePool.filter(u => !u.excludedFromSolver && ((bitMask.get(u.id) & globalPinMask) === 0n) && !rawElig.some(e => e.id === u.id));
-      rawElig = [...rawElig, ...extra].slice(0, 18);
+      rawElig = [...rawElig, ...extra];
     }
 
-    const trackCache = new Map();
-    trackMetaByTrack[track] = trackCache;
-    const getTrackMeta = u => {
-      let m = trackCache.get(u.id);
-      if (!m) {
-        const ev = ScoringEngine.evaluateSingle(u, false, mode, track);
-        m = {
-          net: ev.baseScore - ev.rushedPenalty,
-          effectiveRating: ScoringEngine.effectiveTeamRating(u, track).effectiveRating,
-          rushedPenalty: ev.rushedPenalty
-        };
-        trackCache.set(u.id, m);
-      }
-      return m;
-    };
+    const getTrackMeta = u => getTrackMetaFor(u, track);
     const trackNet = u => getTrackMeta(u).net;
+    const trackRank = u => {
+      const m = getTrackMeta(u);
+      let bestOther = -Infinity;
+      for (let j = 0; j < Config.TRACKS.length; j++) {
+        const ot = Config.TRACKS[j];
+        if (ot === track) continue;
+        if (!u.eligible?.includes(ot) && !isGradeBOn(u, ot)) continue;
+        const on = getTrackMetaFor(u, ot).net;
+        if (on > bestOther) bestOther = on;
+      }
+      const margin = Number.isFinite(bestOther) ? (m.net - bestOther) : 0;
+      return m.net + (m.activeRatio - 0.5) * 400 + clamp(margin, -1500, 1500) * 0.15;
+    };
     const bestByCS = new Map();
     rawElig.forEach(u => {
       const k = `${getCharaKey(u)}|${u.style}`;
       if (!bestByCS.has(k) || trackNet(u) > trackNet(bestByCS.get(k))) bestByCS.set(k, u);
     });
-    const deduped = Array.from(bestByCS.values()).sort((a, b) => trackNet(b) - trackNet(a));
+    const deduped = Array.from(bestByCS.values()).sort((a, b) => trackRank(b) - trackRank(a));
 
-    const capped = [];
-    const seen = new Set();
-    Config.STYLES.forEach(st => {
-      deduped.filter(u => u.style === st).slice(0, 4).forEach(u => { if (!seen.has(u.id)) { seen.add(u.id); capped.push(u); } });
-    });
-    for (let i = 0; i < deduped.length && capped.length < 18; i++) {
-      if (!seen.has(deduped[i].id)) { seen.add(deduped[i].id); capped.push(deduped[i]); }
-    }
+    // No per-style or total candidate cap so the solver evaluates every non-dominated option
+    const capped = deduped;
 
     const k = Math.min(needed, capped.length);
     const groups = [];
@@ -799,27 +812,64 @@ function runSolver(ctx = {}) {
         const ev = ScoringEngine.evaluateTrack(track, compact, refNums, mode, byId);
         if (ev.trackTotal > bestScore) { bestScore = ev.trackTotal; bestIds = compact; wonTrack = ev.wonTrack; }
       }
-      let mask = trackPinMask, ratingSum = 0, rushedSum = 0;
-      full.forEach(u => { const m = getTrackMeta(u); mask |= bitMask.get(u.id); ratingSum += m.effectiveRating; rushedSum += m.rushedPenalty; });
-      return { ids: bestIds, mask, ratingSum, rushedSum, distinctStyles, score: bestScore, wonTrack };
+      let mask = trackPinMask, ratingSum = 0, rushedSum = 0, ratioSum = 0;
+      full.forEach(u => { const m = getTrackMeta(u); mask |= bitMask.get(u.id); ratingSum += m.effectiveRating; rushedSum += m.rushedPenalty; ratioSum += m.activeRatio; });
+      const avgActiveRatio = full.length ? ratioSum / full.length : 1;
+      return { ids: bestIds, mask, ratingSum, rushedSum, distinctStyles, avgActiveRatio, score: bestScore, wonTrack };
     });
 
-    triples.sort((a, b) => (b.distinctStyles - a.distinctStyles) || (b.score - a.score));
-    candidatesByTrack[track] = triples.slice(0, 18);
+    triples.sort((a, b) => (b.score - a.score) || (b.avgActiveRatio - a.avgActiveRatio) || (b.distinctStyles - a.distinctStyles));
+    candidatesByTrack[track] = triples;
   });
 
-  const order = [...Config.TRACKS].sort((a, b) => candidatesByTrack[a].length - candidatesByTrack[b].length);
+  const topTrackScore = t => (candidatesByTrack[t][0]?.score ?? -1);
+  const order = [...Config.TRACKS].sort((a, b) => {
+    if (activePool.length < 15) {
+      return (topTrackScore(b) - topTrackScore(a)) || (candidatesByTrack[b].length - candidatesByTrack[a].length);
+    }
+    return (candidatesByTrack[a].length - candidatesByTrack[b].length) || (topTrackScore(b) - topTrackScore(a));
+  });
   const maxRem = new Array(order.length + 1).fill(0);
   const maxRemRushed = new Array(order.length + 1).fill(0);
   const minRemR = new Array(order.length + 1).fill(0);
   for (let j = order.length - 1; j >= 0; j--) {
-    const opts = candidatesByTrack[order[j]];
+    const tr = order[j];
+    const opts = candidatesByTrack[tr];
     let ms = 0, mru = 0, mr = Infinity;
     opts.forEach(o => {
       if (o.score > ms) ms = o.score;
       if (o.rushedSum > mru) mru = o.rushedSum;
       if (o.ratingSum < mr) mr = o.ratingSum;
     });
+    // Include fallback-branch upper/lower bounds so pruning stays admissible when all triples collide
+    const pins = pinnedByTrack[tr];
+    let pinnedCount = 0, pinBase = 0, pinRu = 0, pinR = 0;
+    for (let i = 0; i < 3; i++) {
+      if (pins[i] && byId.has(pins[i])) {
+        const pm = getTrackMetaFor(byId.get(pins[i]), tr);
+        pinnedCount++;
+        pinBase += pm.net + pm.rushedPenalty;
+        pinRu += pm.rushedPenalty;
+        pinR += pm.effectiveRating;
+      }
+    }
+    const needFb = Math.max(0, 3 - pinnedCount);
+    const fbPool = activePool
+      .filter(u => !u.excludedFromSolver && ((bitMask.get(u.id) & globalPinMask) === 0n))
+      .map(u => getTrackMetaFor(u, tr));
+    const fbBases = fbPool.map(m => m.net + m.rushedPenalty).sort((a, b) => b - a);
+    const fbRushed = fbPool.map(m => m.rushedPenalty).sort((a, b) => b - a);
+    const fbRatings = fbPool.map(m => m.effectiveRating).sort((a, b) => a - b);
+    let fbBaseSum = pinBase, fbRuSum = pinRu, fbRSum = pinR;
+    for (let k = 0; k < Math.min(needFb, fbPool.length); k++) {
+      fbBaseSum += fbBases[k];
+      fbRuSum += fbRushed[k];
+      fbRSum += fbRatings[k];
+    }
+    const fbScoreBound = (fbBaseSum + 5000) * (1 + refNums.oppBonus + refNums.supportBonus) * 1.10;
+    if (fbScoreBound > ms) ms = fbScoreBound;
+    if (fbRuSum > mru) mru = fbRuSum;
+    if (fbRSum < mr) mr = fbRSum;
     maxRem[j] = maxRem[j + 1] + ms;
     maxRemRushed[j] = maxRemRushed[j + 1] + mru;
     minRemR[j] = minRemR[j + 1] + (Number.isFinite(mr) ? mr : 0);
@@ -862,49 +912,181 @@ function runSolver(ctx = {}) {
     }
     if (!found) {
       const pins = pinnedByTrack[t];
-      const slots = [null, null, null];
+      const baseSlots = [null, null, null];
+      const openSlots = [];
       let fMask = 0n, fR = 0, fRu = 0;
-      const tCache = trackMetaByTrack[t] || new Map();
-      const getFallbackMeta = u => {
-        let m = tCache.get(u.id);
-        if (!m) {
-          const ev = ScoringEngine.evaluateSingle(u, false, mode, t);
-          m = {
-            net: ev.baseScore - ev.rushedPenalty,
-            effectiveRating: ScoringEngine.effectiveTeamRating(u, t).effectiveRating,
-            rushedPenalty: ev.rushedPenalty
-          };
-          tCache.set(u.id, m);
-        }
-        return m;
-      };
       for (let i = 0; i < 3; i++) {
         if (pins[i] && byId.has(pins[i])) {
           const pu = byId.get(pins[i]);
-          const m = getFallbackMeta(pu);
-          slots[i] = pins[i]; fMask |= bitMask.get(pins[i]); fR += m.effectiveRating; fRu += m.rushedPenalty;
+          const m = getTrackMetaFor(pu, t);
+          baseSlots[i] = pins[i]; fMask |= bitMask.get(pins[i]); fR += m.effectiveRating; fRu += m.rushedPenalty;
+        } else {
+          openSlots.push(i);
         }
       }
-      for (let i = 0; i < 3; i++) {
-        if (slots[i]) continue;
-        for (const u of activePool) {
-          if (u.excludedFromSolver) continue;
-          const b = bitMask.get(u.id);
-          if (((used | fMask | globalPinMask) & b) === 0n) {
-            const m = getFallbackMeta(u);
-            slots[i] = u.id; fMask |= b; fR += m.effectiveRating; fRu += m.rushedPenalty; break;
-          }
-        }
+      const avail = activePool
+        .filter(u => !u.excludedFromSolver && (((used | fMask | globalPinMask) & bitMask.get(u.id)) === 0n))
+        .sort((a, b) => getTrackMetaFor(b, t).net - getTrackMetaFor(a, t).net);
+      const chosen = [];
+      for (let i = 0; i < avail.length && chosen.length < openSlots.length; i++) {
+        const u = avail[i];
+        const b = bitMask.get(u.id);
+        if (((used | fMask | globalPinMask) & b) !== 0n) continue;
+        const m = getTrackMetaFor(u, t);
+        chosen.push(u.id); fMask |= b; fR += m.effectiveRating; fRu += m.rushedPenalty;
       }
-      const compact = slots.filter(Boolean);
-      const ev = ScoringEngine.evaluateTrack(t, compact, refNums, mode, byId);
-      map[t] = compact;
-      search(depth + 1, used | fMask, map, approx + ev.trackTotal, wins + (ev.wonTrack ? 1 : 0), rSum + fR, rushed + fRu);
+      let bestCompact = [], bestEv = null;
+      const permFb = arr => {
+        if (arr.length <= 1) return [arr];
+        const out = [];
+        for (let i = 0; i < arr.length; i++) {
+          const rest = arr.filter((_, idx) => idx !== i);
+          for (const p of permFb(rest)) out.push([arr[i], ...p]);
+        }
+        return out;
+      };
+      for (const p of permFb(chosen)) {
+        const slots = baseSlots.slice();
+        for (let j = 0; j < p.length; j++) slots[openSlots[j]] = p[j];
+        const compact = slots.filter(Boolean);
+        const ev = ScoringEngine.evaluateTrack(t, compact, refNums, mode, byId);
+        if (!bestEv || ev.trackTotal > bestEv.trackTotal) { bestEv = ev; bestCompact = compact; }
+      }
+      map[t] = bestCompact;
+      search(depth + 1, used | fMask, map, approx + bestEv.trackTotal, wins + (bestEv.wonTrack ? 1 : 0), rSum + fR, rushed + fRu);
     }
   }
 
   search(0, 0n, {}, 0, 0, 0, 0);
   if (!bestLineup) return null;
+
+  // Post-search 2-swap local refinement (cross-track pairs & bench swaps)
+  function permuteIds(arr) {
+    if (arr.length <= 1) return [arr];
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const rest = arr.filter((_, idx) => idx !== i);
+      for (const p of permuteIds(rest)) out.push([arr[i], ...p]);
+    }
+    return out;
+  }
+  function exactGrandTotal(lineup) {
+    let rSum = 0;
+    for (let ti = 0; ti < Config.TRACKS.length; ti++) {
+      const tr = Config.TRACKS[ti];
+      const ids = lineup[tr] || [];
+      for (let si = 0; si < ids.length; si++) {
+        const u = byId.get(ids[si]);
+        if (u) rSum += getTrackMetaFor(u, tr).effectiveRating;
+      }
+    }
+    const exactOpp = baseNums.hasOppOverride ? baseNums.oppBonus : ScoringEngine.oppBonus(rSum, baseNums.oppRating);
+    const exactNums = { ...baseNums, oppBonus: exactOpp };
+    let wins = 0, runStreak = 0, sum = 0;
+    for (let ti = 0; ti < Config.TRACKS.length; ti++) {
+      const tr = Config.TRACKS[ti];
+      const res = ScoringEngine.evaluateTrack(tr, lineup[tr] || [], exactNums, mode, byId, null, runStreak);
+      runStreak = res.streakCount;
+      if (res.wonTrack) wins++;
+      sum += res.trackTotal;
+    }
+    return sum + (wins >= 3 ? 10000 * (1 + exactOpp) : 0);
+  }
+  function bestTrackOrder(lineup, tr, baseTotal) {
+    const pins = pinnedByTrack[tr];
+    const cur = lineup[tr] || [];
+    const fixed = [null, null, null];
+    const openIdx = [];
+    const freeIds = [];
+    for (let i = 0; i < cur.length; i++) {
+      if (pins[i] && cur[i] === pins[i]) fixed[i] = cur[i];
+      else { openIdx.push(i); freeIds.push(cur[i]); }
+    }
+    let bestArr = cur.slice(), bestScore = baseTotal;
+    for (const p of permuteIds(freeIds)) {
+      const trial = fixed.slice();
+      for (let j = 0; j < openIdx.length; j++) trial[openIdx[j]] = p[j];
+      lineup[tr] = trial.filter(Boolean);
+      const sc = exactGrandTotal(lineup);
+      if (sc > bestScore) { bestScore = sc; bestArr = lineup[tr].slice(); }
+    }
+    lineup[tr] = bestArr;
+    return bestScore;
+  }
+  const slotMask = (ids, skipIdx) => {
+    let m = 0n;
+    for (let i = 0; i < ids.length; i++) {
+      if (i === skipIdx) continue;
+      if (ids[i]) m |= (bitMask.get(ids[i]) || 0n);
+    }
+    return m;
+  };
+  for (let pass = 0; pass < 6; pass++) {
+    let improved = false;
+    // Cross-track 2-swaps
+    for (let a = 0; a < Config.TRACKS.length; a++) {
+      const t1 = Config.TRACKS[a];
+      for (let b = a + 1; b < Config.TRACKS.length; b++) {
+        const t2 = Config.TRACKS[b];
+        const len1 = (bestLineup[t1] || []).length, len2 = (bestLineup[t2] || []).length;
+        for (let i1 = 0; i1 < len1; i1++) {
+          for (let i2 = 0; i2 < len2; i2++) {
+            const l1 = bestLineup[t1] || [], l2 = bestLineup[t2] || [];
+            if (pinnedByTrack[t1][i1] && l1[i1] === pinnedByTrack[t1][i1]) continue;
+            if (pinnedByTrack[t2][i2] && l2[i2] === pinnedByTrack[t2][i2]) continue;
+            const id1 = l1[i1], id2 = l2[i2];
+            if (!id1 || !id2 || !byId.has(id1) || !byId.has(id2)) continue;
+            const m1Other = slotMask(l1, i1);
+            const m2Other = slotMask(l2, i2);
+            if ((bitMask.get(id2) & m1Other) !== 0n || (bitMask.get(id1) & m2Other) !== 0n) continue;
+            const trial = {};
+            Config.TRACKS.forEach(tr => { trial[tr] = (bestLineup[tr] || []).slice(); });
+            trial[t1][i1] = id2;
+            trial[t2][i2] = id1;
+            let sc = exactGrandTotal(trial);
+            sc = bestTrackOrder(trial, t1, sc);
+            sc = bestTrackOrder(trial, t2, sc);
+            if (sc > bestGrand) {
+              bestGrand = sc;
+              bestLineup = trial;
+              improved = true;
+            }
+          }
+        }
+      }
+    }
+    // Bench <-> track 1-swaps
+    let usedMask = 0n;
+    Config.TRACKS.forEach(tr => { (bestLineup[tr] || []).forEach(id => { usedMask |= (bitMask.get(id) || 0n); }); });
+    const bench = activePool.filter(u => !u.excludedFromSolver && ((bitMask.get(u.id) & usedMask) === 0n));
+    for (let ti = 0; ti < Config.TRACKS.length; ti++) {
+      const tr = Config.TRACKS[ti];
+      const curLen = (bestLineup[tr] || []).length;
+      for (let si = 0; si < curLen; si++) {
+        const curId = bestLineup[tr][si];
+        if (pinnedByTrack[tr][si] && curId === pinnedByTrack[tr][si]) continue;
+        for (let bi = 0; bi < bench.length; bi++) {
+          const bu = bench[bi];
+          if ((bitMask.get(bu.id) & usedMask) !== 0n) continue;
+          const oldId = bestLineup[tr][si];
+          const mOther = usedMask ^ (bitMask.get(oldId) || 0n);
+          if ((bitMask.get(bu.id) & mOther) !== 0n) continue;
+          const trial = {};
+          Config.TRACKS.forEach(t2 => { trial[t2] = (bestLineup[t2] || []).slice(); });
+          trial[tr][si] = bu.id;
+          let sc = exactGrandTotal(trial);
+          sc = bestTrackOrder(trial, tr, sc);
+          if (sc > bestGrand) {
+            bestGrand = sc;
+            bestLineup = trial;
+            improved = true;
+            usedMask = mOther | bitMask.get(bu.id);
+          }
+        }
+      }
+    }
+    if (!improved) break;
+  }
 
   const before = ScoringEngine.evaluateMatch(curLineup, mode, byId, null, rawOpp, rawSup, rawRet, rawOppOvr);
   const after = ScoringEngine.evaluateMatch(bestLineup, mode, byId, null, rawOpp, rawSup, rawRet, rawOppOvr);

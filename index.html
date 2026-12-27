@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Umamusume: Pretty Derby — Team Trials Optimizer v5</title>
-  <meta name="description" content="Production-grade Team Trials score calculator, aptitude rating engine, trained_chara_data.json importer, and 15-Uma combinatorial lineup optimizer for Umamusume: Pretty Derby." />
+  <title>Umamusume: Pretty Derby — Team Trials Optimizer</title>
+  <meta name="description" content="WiP Team Trials score calculator, aptitude rating engine, importer, and Uma lineup optimizer for Umamusume: Pretty Derby." />
   <meta name="theme-color" content="#070b12" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='41' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='900' font-size='26' fill='%23ffffff'%3ETT%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
@@ -15,10 +15,10 @@
     <div class="container">
       <div class="header-row">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">TT</div>
+          <div class="brand-mark" aria-hidden="true">TTT</div>
           <div>
             <div class="badge-row">
-              <span class="pill cyan">Team Trials Tool</span>
+              <span class="pill cyan">Team Trial Tool</span>
               <span id="hdr-validity" class="pill warn">0/15 Active</span>
               <span id="hdr-wins" class="pill warn">0/5 1st</span>
               <span id="hdr-target-pill" class="pill danger">BELOW</span>
@@ -26,7 +26,7 @@
             <div class="score-hero">
               <span id="hdr-total-score" class="score-hero-val mono">0</span>
               <span id="hdr-opp-bonus" class="score-hero-sub mono">Opp +0.0%</span>
-              <span id="hdr-opp-src" class="pill warn" title="Opponent Bonus source: Estimated formula vs direct user override">EST</span>
+              <span id="hdr-opp-src" class="pill warn" title="Opponent Bonus: Estimated formula vs direct user override">EST</span>
             </div>
           </div>
         </div>
@@ -58,8 +58,8 @@
               </div>
               <div style="display:flex;align-items:center;gap:5px;">
                 <span class="tele-label">Support %</span>
-                <input id="hdr-support-bonus" type="number" inputmode="decimal" min="0" max="200" step="0.1"
-                  class="compact-input mono" style="width:72px;" aria-label="Support Card Bonus Percent"
+                <input id="hdr-support-bonus" type="number" inputmode="decimal" min="0" max="200" step="0.01"
+                  class="compact-input mono" style="width:72px;" aria-label="Support Card Bonus"
                   oninput="updateSupportBonus(this.value)" />
               </div>
             </div>
@@ -75,8 +75,8 @@
                 class="compact-input mono" style="width:98px;" aria-label="Opponent Team Rating"
                 oninput="updateOpponentRating(this.value)" />
               <div style="display:inline-flex;align-items:center;gap:4px;">
-                <span class="tele-label" title="Direct override for unpublished Cygames Opp Bonus %">Ovr %</span>
-                <input id="hdr-opp-ovr" type="number" inputmode="decimal" min="0" max="500" step="0.1"
+                <span class="tele-label" title="Direct override since official formula is undisclosed %">Ovr %</span>
+                <input id="hdr-opp-ovr" type="number" inputmode="decimal" min="0" max="500" step="0.01"
                   placeholder="Auto" class="compact-input mono" style="width:68px;" aria-label="Opponent Bonus Percent Override"
                   oninput="updateOppBonusOverride(this.value)" />
                 <button type="button" id="hdr-opp-ovr-clear" class="chip-btn" style="display:none;min-height:30px;padding:0 6px;" onclick="updateOppBonusOverride('')">Auto</button>
@@ -92,10 +92,10 @@
           <div class="tele-card">
             <div class="tele-head">
               <span class="tele-label">Class 6 Retention Target</span>
-              <span id="hdr-retention-delta" class="mono" style="font-size:12px;font-weight:900;color:#fb7185;">-1,150,000</span>
+              <span id="hdr-retention-delta" class="mono" style="font-size:12px;font-weight:900;color:#fb7185;">0</span>
             </div>
             <div class="tele-input-row">
-              <input id="hdr-retention-input" type="number" min="0" max="5000000" step="5000"
+              <input id="hdr-retention-input" type="number" min="0" max="5000000" step="1000"
                 class="compact-input mono" style="width:110px;" aria-label="Retention Target Score"
                 oninput="updateRetentionTarget(this.value)" />
             </div>
@@ -111,7 +111,7 @@
   <main class="main-area">
     <div id="app-view"></div>
     <footer style="margin-top:26px;padding-top:14px;border-top:1px solid var(--border);text-align:center;font-size:11px;color:var(--text-dim);">
-      <div><strong>Umamusume: Pretty Derby — Team Trials Optimizer</strong> • Unofficial fan-made community tool • 100% client-side, zero network calls.</div>
+      <div><strong>Umamusume: Pretty Derby — Team Trials Optimizer</strong> • Unofficial fan-made community tool • 100% client-side, everything is stored in your browser.</div>
       <div style="margin-top:2px;"><em>Umamusume: Pretty Derby</em> and all related characters are trademarks of Cygames, Inc.</div>
     </footer>
   </main>
@@ -165,7 +165,7 @@
   <div id="uma-modal" class="modal-backdrop" onclick="if(event.target===this) closeModal('uma-modal')">
     <div class="modal-panel">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <h3 id="uma-modal-title" style="margin:0;font-size:16px;font-weight:900;">Add Trained Uma</h3>
+        <h3 id="uma-modal-title" style="margin:0;font-size:16px;font-weight:900;">Add Uma</h3>
         <button type="button" class="step-btn" onclick="closeModal('uma-modal')" aria-label="Close">✕</button>
       </div>
       <form id="uma-form" onsubmit="handleSaveUma(event)">
@@ -304,7 +304,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <div>
           <h3 style="margin:0;font-size:16px;font-weight:900;">Import / Export Roster JSON</h3>
-          <div style="font-size:12px;color:var(--text-muted);">Supports raw <span class="mono">trained_chara_data.json</span> dumps or optimizer backup files</div>
+          <div style="font-size:12px;color:var(--text-muted);">Supports <span class="mono">JSON</span> dumps or optimizer backup files</div>
         </div>
         <button type="button" class="step-btn" onclick="closeModal('json-modal')" aria-label="Close">✕</button>
       </div>
@@ -314,8 +314,8 @@
         ondragleave="this.classList.remove('dragover');"
         ondrop="handleJsonFileDrop(event)">
         <input id="json-file-input" type="file" accept=".json,application/json" style="display:none;" onchange="handleJsonFileSelect(event)" />
-        <div style="font-size:14px;font-weight:800;color:#67e8f9;">Drop .json file here or tap to browse</div>
-        <div id="json-file-status" style="font-size:12px;color:var(--text-muted);margin-top:4px;">Accepts <span class="mono">trained_chara_data.json</span> or backup JSON</div>
+        <div style="font-size:14px;font-weight:800;color:#67e8f9;">Drop JSON file here or tap to browse</div>
+        <div id="json-file-status" style="font-size:12px;color:var(--text-muted);margin-top:4px;">Accepts <span class="mono">JSON dump</span> or backup JSON</div>
       </div>
 
       <div class="breakdown-box" style="margin-top:10px;">
@@ -353,7 +353,7 @@
             <button type="button" class="chip-btn" style="color:#6ee7b7;border-color:rgba(16,185,129,0.4);" onclick="downloadJsonBackup()">Download Backup</button>
           </div>
         </div>
-        <textarea id="json-box" class="textarea mono" placeholder="Paste trained_chara_data.json or backup JSON..." oninput="uploadedFileJsonText = null; schedulePreviewJsonBuffer();"></textarea>
+        <textarea id="json-box" class="textarea mono" placeholder="Paste JSON or backup JSON..." oninput="uploadedFileJsonText = null; schedulePreviewJsonBuffer();"></textarea>
       </div>
 
       <div class="grid-2" style="margin-top:10px;">

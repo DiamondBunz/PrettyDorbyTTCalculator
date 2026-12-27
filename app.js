@@ -778,7 +778,7 @@ function renderPoolView() {
   const body = !state.umas.length
     ? `<div class="empty-state">
         <h3 style="margin:0 0 8px;">Roster Is Empty</h3>
-        <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">Import your <span class="mono">trained_chara_data.json</span> or add trained Umas manually to get started.</p>
+        <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">Import your <span class="mono">JSON dump</span> or add trained Umas manually to get started.</p>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" onclick="openJsonModal()">Import JSON</button>
           <button type="button" class="btn btn-accent" onclick="openUmaModal(null)">+ Add Uma</button>
@@ -874,7 +874,7 @@ function renderOptimizeView(match) {
     <div class="card" style="background:linear-gradient(135deg, rgba(16,185,129,0.12), rgba(6,182,212,0.08));border-color:rgba(16,185,129,0.4);">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div style="flex:1;min-width:240px;">
-          <h2 style="margin:0 0 4px;font-size:18px;font-weight:900;">15-Uma Combinatorial Solver</h2>
+          <h2 style="margin:0 0 4px;font-size:18px;font-weight:900;">Full TT Lineup Solver</h2>
           <p style="margin:0;font-size:13px;color:var(--text-muted);">Enforces 1 unique character per roster across 5 races, maximizes style diversity (+2,000/unique), promotes optimal Aces (+10%), and re-evaluates exact Opp Bonus &amp; Win Streak multipliers via branch-and-bound pruning.</p>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
             <span class="pill cyan">Mode: ${state.scoreMode === 'expected' ? 'Expected EV' : 'Max Ceiling'}</span>
@@ -1564,7 +1564,7 @@ function buildBackupPayload() {
 
 function openJsonModal() {
   uploadedFileJsonText = null;
-  document.getElementById('json-file-status').textContent = 'Accepts trained_chara_data.json or backup JSON';
+  document.getElementById('json-file-status').textContent = 'Accepts JSON dump or backup JSON';
   document.getElementById('json-preview-banner').style.display = 'none';
   document.getElementById('json-box').value = '';
   openModal('json-modal');
