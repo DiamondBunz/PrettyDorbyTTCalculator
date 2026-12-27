@@ -876,7 +876,7 @@ function runSolver(ctx = {}) {
   }
 
   let bestGrand = -1, bestLineup = null, nodes = 0;
-  const MAX_NODES = 6000;
+  const MAX_NODES = Infinity;
 
   function search(depth, used, map, approx, wins, rSum, rushed) {
     if (nodes++ > MAX_NODES) return;
