@@ -146,6 +146,154 @@ function createDefaultPresets() {
   ];
 }
 
+const SkillMechanics = Object.freeze({
+  DIST_CODE: { Sprint: 1, Mile: 2, Medium: 3, Long: 4, Dirt: 2 },
+  GROUND_CODE: { Sprint: 1, Mile: 1, Medium: 1, Long: 1, Dirt: 2 },
+  STYLE_CODE: { 'Front Runner': 1, 'Pace Chaser': 2, 'Late Surger': 3, 'End Closer': 4 },
+  STAMINA_REQ: { Sprint: 600, Mile: 750, Medium: 950, Long: 1200, Dirt: 750 },
+  STAMINA_STYLE_MULT: { 'Front Runner': 0.96, 'Pace Chaser': 1.05, 'Late Surger': 0.98, 'End Closer': 0.95 },
+  STAMINA_REF_HP: { Sprint: 2600, Mile: 3000, Medium: 3400, Long: 3800, Dirt: 3000 },
+  getDb() { return typeof MasterDB === 'object' && MasterDB ? MasterDB : null; },
+  getSkill(sid) {
+    const db = this.getDb();
+    return db && db.skills ? db.skills[String(sid)] || null : null;
+  },
+  getChara(cid) {
+    const db = this.getDb();
+    return db && db.charas ? db.charas[String(cid)] || null : null;
+  },
+  cmp(actual, op, rawVal) {
+    const v = Number(rawVal);
+    if (!Number.isFinite(v)) return true;
+    if (op === '==') return actual === v;
+    if (op === '!=') return actual !== v;
+    if (op === '>=') return actual >= v;
+    if (op === '<=') return actual <= v;
+    if (op === '>') return actual > v;
+    if (op === '<') return actual < v;
+    return true;
+  },
+  exprMatches(expr, dist, ground, style) {
+    if (!expr) return true;
+    const orParts = String(expr).split('@');
+    for (let i = 0; i < orParts.length; i++) {
+      const andParts = orParts[i].split('&');
+      let ok = true;
+      for (let j = 0; j < andParts.length; j++) {
+        const m = andParts[j].match(/^(distance_type|ground_type|running_style)(==|!=|>=|<=|>|<)(-?\d+)/);
+        if (!m) continue;
+        const actual = m[1] === 'distance_type' ? dist : m[1] === 'ground_type' ? ground : style;
+        if (!this.cmp(actual, m[2], m[3])) { ok = false; break; }
+      }
+      if (ok) return true;
+    }
+    return false;
+  },
+  matchingBranch(meta, track, styleName) {
+    if (!meta || !track) return 1;
+    const dist = this.DIST_CODE[track] ?? 2;
+    const ground = this.GROUND_CODE[track] ?? 1;
+    const style = this.STYLE_CODE[styleName] ?? 2;
+    const b1Ok = this.exprMatches(meta.p1, dist, ground, style) && this.exprMatches(meta.c1, dist, ground, style);
+    if (b1Ok) return 1;
+    if (meta.c2 || meta.p2 || (meta.ef2 && meta.ef2.length)) {
+      const b2Ok = this.exprMatches(meta.p2, dist, ground, style) && this.exprMatches(meta.c2, dist, ground, style);
+      if (b2Ok) return 2;
+    }
+    return 0;
+  },
+  isNegative(meta) {
+    if (!meta) return false;
+    const efs = meta.ef1 || [];
+    if (!efs.length) return false;
+    let hasSelf = false, hasPos = false, hasNeg = false;
+    for (let i = 0; i < efs.length; i++) {
+      const [t, v, tgt] = efs[i];
+      if (tgt !== 1 && t !== 10) continue;
+      hasSelf = true;
+      if (t === 10) {
+        if (v > 10000) hasNeg = true;
+        else if (v > 0) hasPos = true;
+      } else if (v > 0) hasPos = true;
+      else if (v < 0) hasNeg = true;
+    }
+    return hasSelf && hasNeg && !hasPos;
+  },
+  recoveryPct(meta, branch) {
+    if (!meta || !branch) return 0;
+    const efs = branch === 2 ? (meta.ef2 || []) : (meta.ef1 || []);
+    let pct = 0;
+    for (let i = 0; i < efs.length; i++) {
+      if (efs[i][0] === 9 && efs[i][2] === 1 && efs[i][1] > 0) pct += efs[i][1] / 10000;
+    }
+    return pct;
+  },
+  startSkillType(meta) {
+    if (!meta) return null;
+    const efs = meta.ef1 || [];
+    for (let i = 0; i < efs.length; i++) {
+      if (efs[i][0] === 10) {
+        if (efs[i][1] > 0 && efs[i][1] <= 5000) return 'conc';
+        if (efs[i][1] > 5000 && efs[i][1] <= 10000) return 'focus';
+      }
+    }
+    return null;
+  },
+  classifySkill(meta, sid) {
+    if (meta) {
+      if (this.isNegative(meta)) return 'negative';
+      if (meta.r >= 3 && meta.r <= 5) return 'unique';
+      if (sid >= 900000 && sid < 1000000) return 'inherited';
+      if (meta.t1 === -1) return 'green';
+      if (meta.r === 2 || meta.r === 6) return 'gold';
+      return 'white';
+    }
+    if (sid >= 100000 && sid < 200000) return 'unique';
+    if (sid >= 900000 && sid < 1000000) return 'inherited';
+    if (sid >= 200010 && sid <= 200329) return 'green';
+    if (sid >= 200330 && sid < 300000) {
+      const d = sid % 10;
+      return ((d === 1 || d === 3) && !Config.WHITE_ENDING_IN_1.has(sid)) ? 'gold' : 'white';
+    }
+    return 'white';
+  },
+  evaluateRosterSkills(uma, track, styleName, witProb, mode) {
+    const list = Array.isArray(uma.decodedSkills) ? uma.decodedSkills : null;
+    if (!list || !list.length || !this.getDb()) return null;
+    let uniqueActive = false, uniqueLvl = clamp(Math.round(safeNum(uma.uniqueLvl, 1)), 1, 10);
+    let gold = 0, white = 0, green = 0, activeCount = 0, inactiveCount = 0, recCount = 0, recPct = 0;
+    let startSkill = 'none';
+    for (let i = 0; i < list.length; i++) {
+      const sk = list[i];
+      const sid = Math.round(safeNum(sk?.id, 0));
+      if (sid <= 0) continue;
+      const meta = this.getSkill(sid);
+      const cat = this.classifySkill(meta, sid);
+      if (cat === 'negative') continue;
+      const stType = meta ? this.startSkillType(meta) : (sid === 200431 ? 'conc' : sid === 200432 ? 'focus' : null);
+      if (stType === 'conc') startSkill = 'conc';
+      else if (stType === 'focus' && startSkill !== 'conc') startSkill = 'focus';
+      const branch = (track && meta) ? this.matchingBranch(meta, track, styleName) : 1;
+      if (!branch) { inactiveCount++; continue; }
+      activeCount++;
+      const rp = this.recoveryPct(meta, branch);
+      if (rp > 0) { recCount++; recPct += rp; }
+      if (cat === 'unique') { uniqueActive = true; uniqueLvl = Math.max(uniqueLvl, clamp(Math.round(safeNum(sk.level, 1)), 1, 10)); }
+      else if (cat === 'gold') gold++;
+      else if (cat === 'green') green++;
+      else white++;
+    }
+    const { stats } = ScoringEngine.normalizeAptStats(uma);
+    const reqStamina = track ? Math.round((this.STAMINA_REQ[track] ?? 750) * (this.STAMINA_STYLE_MULT[styleName] ?? 1)) : 0;
+    const refHp = track ? (this.STAMINA_REF_HP[track] ?? 3000) : 0;
+    const recStamina = recPct * refHp * (mode === 'ceiling' ? 1.0 : witProb);
+    const effStamina = Math.round(stats.stamina + stats.guts * 0.15 + recStamina);
+    const staminaDeficit = track ? Math.max(0, reqStamina - effStamina) : 0;
+    const staminaPen = staminaDeficit > 0 ? Math.min(4500, Math.round(staminaDeficit * 6)) : 0;
+    return { uniqueActive, uniqueLvl, gold, white, green, startSkill, activeCount, inactiveCount, recCount, effStamina, reqStamina, staminaDeficit, staminaPen };
+  }
+});
+
 const ScoringEngine = {
   normalizeAptStats(uma) {
     const elig = Array.isArray(uma.eligible) && uma.eligible.length ? uma.eligible : ['Medium'];
@@ -247,15 +395,21 @@ const ScoringEngine = {
     const finishPts = this.finishPoints(place);
     const winMarginPts = place === 1 ? clamp(safeNum(override?.winMargin ?? uma.winMargin, 0), 0, 5000) : 0;
 
-    const lvl = clamp(Math.round(safeNum(uma.uniqueLvl, 1)), 1, 10);
+    const effStyle = (override && Config.STYLES.includes(override.style)) ? override.style : uma.style;
+    const skillFit = track ? SkillMechanics.evaluateRosterSkills(uma, track, effStyle, rawWitProb, mode) : null;
+    const lvl = skillFit ? skillFit.uniqueLvl : clamp(Math.round(safeNum(uma.uniqueLvl, 1)), 1, 10);
     const baseStart = safeNum(uma.rarity, 3) >= 3 ? 2000 : 1500;
-    const uniquePts = (lvl === 1 ? baseStart : baseStart + 200 + (lvl - 2) * 100) * witProb;
+    const uniqueRaw = (lvl === 1 ? baseStart : baseStart + 200 + (lvl - 2) * 100) * witProb;
+    const uniquePts = (skillFit && !skillFit.uniqueActive) ? 0 : uniqueRaw;
 
-    const goldPts = Math.max(0, safeNum(uma.gold, 0)) * 1200 * witProb;
-    const whitePts = Math.max(0, safeNum(uma.white, 0)) * 500 * witProb;
-    const greenPts = Math.max(0, safeNum(uma.green, 0)) * 500 * (mode === 'ceiling' ? 1.0 : 0.90);
+    const goldCnt = skillFit ? skillFit.gold : Math.max(0, safeNum(uma.gold, 0));
+    const whiteCnt = skillFit ? skillFit.white : Math.max(0, safeNum(uma.white, 0));
+    const greenCnt = skillFit ? skillFit.green : Math.max(0, safeNum(uma.green, 0));
+    const goldPts = goldCnt * 1200 * witProb;
+    const whitePts = whiteCnt * 500 * witProb;
+    const greenPts = greenCnt * 500 * (mode === 'ceiling' ? 1.0 : 0.90);
 
-    const st = normStartSkill(uma);
+    const st = skillFit ? skillFit.startSkill : normStartSkill(uma);
 
     const startProb = mode === 'ceiling' ? 1.0
       : st === 'conc' ? (0.50 * rawWitProb + 0.20 * (1 - rawWitProb))
@@ -264,12 +418,12 @@ const ScoringEngine = {
     const startPts = 1000 * startProb;
     const posPts = hasOverlap ? 0 : 2000;
     const timePts = clamp(safeNum(uma.timeBonus, 0), 0, 2000);
-    const effStyle = (override && Config.STYLES.includes(override.style)) ? override.style : uma.style;
     const aptPen = track ? this.offAptPenalty(uma, track, effStyle) : 0;
-    const baseScore = Math.max(0, finishPts + winMarginPts + uniquePts + goldPts + whitePts + greenPts + startPts + posPts + timePts - aptPen);
+    const staminaPen = skillFit ? skillFit.staminaPen : 0;
+    const baseScore = Math.max(0, finishPts + winMarginPts + uniquePts + goldPts + whitePts + greenPts + startPts + posPts + timePts - aptPen - staminaPen);
     const rushedPenalty = (mode !== 'ceiling' && uma.rushed) ? (500 + 100 * clamp(safeNum(uma.rushedSec, 0), 0, 30)) : 0;
 
-    return { witProb: rawWitProb, finishPts, winMarginPts, uniquePts, goldPts, whitePts, greenPts, startPts, posPts, timePts, aptPen, baseScore, rushedPenalty };
+    return { witProb: rawWitProb, finishPts, winMarginPts, uniquePts, goldPts, whitePts, greenPts, startPts, posPts, timePts, aptPen, staminaPen, skillFit, baseScore, rushedPenalty };
   },
 
   getNumbers(lineup, byId, overrideMap = null, rawOpp = '', rawSup = '0', rawRet = '0', rawOppOvr = '') {
@@ -440,15 +594,18 @@ const CharaImporter = {
     if (MasterCatalog.CARD_VARIANTS[cid]) return MasterCatalog.CARD_VARIANTS[cid];
     const base = cid >= 100000 ? Math.floor(cid / 100) : Math.round(safeNum(charaId, 0));
     const outfit = cid >= 100000 ? cid % 100 : 1;
-    const label = MasterCatalog.CHARA_NAMES[base] || (base > 0 ? `Uma #${base}` : 'Trained Uma');
+    const dbChara = SkillMechanics.getChara(base);
+    const label = dbChara?.n || MasterCatalog.CHARA_NAMES[base] || (base > 0 ? `Uma #${base}` : 'Trained Uma');
     return outfit > 1 ? `${label} (Alt ${outfit})` : label;
   },
 
   resolveSkillLabel(sid, cat, lvl) {
+    const dbSkill = SkillMechanics.getSkill(sid);
+    if (dbSkill?.n) return dbSkill.n;
     if (MasterCatalog.SKILL_NAMES[sid]) return MasterCatalog.SKILL_NAMES[sid];
     if (cat === 'unique' || cat === 'inherited') {
       const base = Math.floor((sid % 100000) / 100) + 1000;
-      const owner = MasterCatalog.CHARA_NAMES[base];
+      const owner = SkillMechanics.getChara(base)?.n || MasterCatalog.CHARA_NAMES[base];
       return owner ? `${owner} ${cat === 'unique' ? `Unique (Lv.${lvl})` : '(Inherited)'}` : `${cat === 'unique' ? 'Unique' : 'Inherited'} #${sid}`;
     }
     return `${cat === 'green' ? 'Green' : cat === 'gold' ? 'Gold' : 'White'} #${sid}`;
@@ -503,28 +660,17 @@ const CharaImporter = {
       const sid = Math.round(safeNum(sk?.skill_id, 0));
       if (sid <= 0) return;
       const slv = clamp(Math.round(safeNum(sk.level, 1)), 1, 10);
-      if (sid >= 100000 && sid < 200000) {
-        uniqueLvl = Math.max(uniqueLvl, slv);
-        decodedSkills.push({ id: sid, category: 'unique', level: slv, name: this.resolveSkillLabel(sid, 'unique', slv) });
-      } else if (sid >= 900000 && sid < 1000000) {
-        white++;
-        decodedSkills.push({ id: sid, category: 'inherited', level: slv, name: this.resolveSkillLabel(sid, 'inherited', slv) });
-      } else if (sid >= 200010 && sid <= 200329) {
-        green++;
-        decodedSkills.push({ id: sid, category: 'green', level: slv, name: this.resolveSkillLabel(sid, 'green', slv) });
-      } else if (sid === 200491) {
-        startSkill = 'conc'; gold++;
-        decodedSkills.push({ id: sid, category: 'gold', level: slv, name: this.resolveSkillLabel(sid, 'gold', slv) });
-      } else if (sid === 200493) {
-        if (startSkill !== 'conc') startSkill = 'focus'; white++;
-        decodedSkills.push({ id: sid, category: 'white', level: slv, name: this.resolveSkillLabel(sid, 'white', slv) });
-      } else if (sid >= 200330 && sid < 300000) {
-        const d = sid % 10;
-        const isGold = (d === 1 || d === 3) && !Config.WHITE_ENDING_IN_1.has(sid);
-        if (isGold) gold++; else white++;
-        const cat = isGold ? 'gold' : 'white';
-        decodedSkills.push({ id: sid, category: cat, level: slv, name: this.resolveSkillLabel(sid, cat, slv) });
-      }
+      const meta = SkillMechanics.getSkill(sid);
+      const cat = SkillMechanics.classifySkill(meta, sid);
+      if (cat === 'negative') return;
+      const stType = meta ? SkillMechanics.startSkillType(meta) : (sid === 200431 ? 'conc' : sid === 200432 ? 'focus' : null);
+      if (stType === 'conc') startSkill = 'conc';
+      else if (stType === 'focus' && startSkill !== 'conc') startSkill = 'focus';
+      if (cat === 'unique') uniqueLvl = Math.max(uniqueLvl, slv);
+      else if (cat === 'gold') gold++;
+      else if (cat === 'green') green++;
+      else white++;
+      decodedSkills.push({ id: sid, category: cat, level: slv, name: this.resolveSkillLabel(sid, cat, slv) });
     });
     const order = { unique: 0, gold: 1, inherited: 2, white: 3, green: 4 };
     decodedSkills.sort((a, b) => (order[a.category] ?? 9) - (order[b.category] ?? 9));
